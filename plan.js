@@ -94,20 +94,20 @@ function drawPose(canvas, id) {
     for (const point of points.slice(1)) c.lineTo(...point);
     c.strokeStyle = color; c.lineWidth = width; c.lineCap = "round"; c.lineJoin = "round"; c.stroke();
   }
-  path([[22,162],[307,162]], "#435449", 1);
-  if (prop === "wall") path([[307,10],[307,162]], "#718e75", 4);
-  if (prop === "bar") path([[83,39],[218,39]], "#a4bda8", 4);
-  if (prop === "bench") path([[239,114],[283,114],[283,160]], "#718e75", 6);
-  if (prop === "blocks") path([[157,160],[191,160]], "#a4bda8", 6);
-  if (prop === "strap") path([[149,90],[177,45],[166,38]], "#a4bda8", 2);
-  if (prop === "wrist") path([[154,160],[164,156]], "#a4bda8", 4);
+  path([[22,162],[307,162]], "#4a4a4a", 1);
+  if (prop === "wall") path([[307,10],[307,162]], "#858585", 4);
+  if (prop === "bar") path([[83,39],[218,39]], "#bdbdbd", 4);
+  if (prop === "bench") path([[239,114],[283,114],[283,160]], "#858585", 6);
+  if (prop === "blocks") path([[157,160],[191,160]], "#bdbdbd", 6);
+  if (prop === "strap") path([[149,90],[177,45],[166,38]], "#bdbdbd", 2);
+  if (prop === "wrist") path([[154,160],[164,156]], "#bdbdbd", 4);
   if (prop === "circle") {
-    c.beginPath(); c.arc(107, 54, 35, .9, 4.4); c.strokeStyle = "#718e75"; c.lineWidth = 2; c.stroke();
+    c.beginPath(); c.arc(107, 54, 35, .9, 4.4); c.strokeStyle = "#858585"; c.lineWidth = 2; c.stroke();
   }
-  path([hip,...farLeg], "#75956f", 7); path([shoulder,...farArm], "#75956f", 7);
-  path([hip,...nearLeg], "#cced9a", 8); path([shoulder,...nearArm], "#dbfa94", 8);
+  path([hip,...farLeg], "#929292", 7); path([shoulder,...farArm], "#929292", 7);
+  path([hip,...nearLeg], "#ddd", 8); path([shoulder,...nearArm], "#f7f7f7", 8);
   const torso = prop === "arch" ? [shoulder,[150,88],hip] : [shoulder,hip];
-  path(torso, "#dbfa94", 15);
-  c.beginPath(); c.arc(head[0],head[1],head[2] * .47,0,Math.PI*2); c.fillStyle="#dbfa94"; c.fill();
+  path(torso, "#f7f7f7", 15);
+  c.beginPath(); c.arc(head[0],head[1],head[2] * .47,0,Math.PI*2); c.fillStyle="#f7f7f7"; c.fill();
 }
 if (typeof module !== "undefined") module.exports = { parsePlan, POSES };
