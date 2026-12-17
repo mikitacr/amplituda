@@ -1,20 +1,34 @@
 "use strict";
-const KEY = "amplituda.v1";
 const $ = selector => document.querySelector(selector);
 const dateFormatter = new Intl.DateTimeFormat("ru", { day: "numeric", month: "long", year: "numeric" });
 const monthFormatter = new Intl.DateTimeFormat("ru", { month: "long", year: "numeric" });
 const state = readState();
+const authClient = window.amplitudaSupabase && window.supabase
+  ? window.supabase.createClient(window.amplitudaSupabase.url,window.amplitudaSupabase.key) : null;
+let accountMode = "signin";
 const statuses = { planned: "По плану", completed: "Выполнено", partial: "Частично", skipped: "Пропущено" };
 const statusSymbols = { planned: "·", completed: "✓", partial: "◐", skipped: "×" };
 const levels = ["Адаптация. Начните с нижней границы диапазонов.", "Закрепление техники и стабильности подходов.", "При хорошем восстановлении меняйте один параметр нагрузки.", "Уменьшите объём примерно на треть. Повторите диагностику после восстановления."];
 let page = "today", selected = today(), month = selected.slice(0,7), noticeTimer;
+const workoutAccount = createWorkoutAccount({
+  storage:localStorage, authClient, getLocal:()=>state,
+  applyLocal:(data, switching)=>{
+    Object.assign(state,data);
+    if (switching) go("account");
+  },
+  refreshUi:(changed)=>{
+    if (workoutAccount.profile.recovery && page!=="account") go("account");
+    else if (changed && ["today","calendar","account"].includes(page)) render();
+    else if ($("#account-status")) $("#account-status").textContent=workoutAccount.profile.status;
+  }
+});
 
 function readState() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || { plans: [], logs: {}, tests: [] }; }
-  catch { return { plans: [], logs: {}, tests: [] }; }
+  try { return JSON.parse(localStorage.getItem("amplituda.v1")) || emptyWorkoutData(); }
+  catch { return emptyWorkoutData(); }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  try { workoutAccount.save(); return true; }
   catch { notify("Не удалось записать данные в браузер. Скачайте резервную копию."); return false; }
 }
 function escape(value) {
@@ -68,7 +82,7 @@ function render() {
     if (button.dataset.go===active) button.setAttribute("aria-current","page");
     else button.removeAttribute("aria-current");
   });
-  $("#view").innerHTML=({today:renderToday, calendar:renderCalendar, training:renderTraining, diary:renderDiary, progress:renderProgress, plan:renderPlan})[page]();
+  $("#view").innerHTML=({today:renderToday, calendar:renderCalendar, training:renderTraining, diary:renderDiary, progress:renderProgress, plan:renderPlan, account:renderAccount})[page]();
   updateClock();
 }
 function pageHead(title, sub="") { return `<div class="meta">${escape(sub)}</div><h1>${escape(title)}</h1>`; }
@@ -117,7 +131,7 @@ function renderTraining() {
   const progress=`<div class="spread"><h2>Ход тренировки</h2><small>${checked} / ${all.length} выполнено</small></div><div class="meter"><div style="width:${100*checked/all.length}%"></div></div>`;
   return `${pageHead(work.name,formatDate(selected))}<div class="grid section"><div class="stack">${instructionNote}<section class="card timer-card">${progress}${timerEnabled ? `<p class="meta spacer">${escape(timerCue)}</p><div class="timer-number" id="clock">0:00</div><p id="timer-done" class="muted" hidden>Время вышло</p><div class="actions spacer">${action("toggle-timer", "Старт", "primary", 'id="toggle"')}${action("reset-timer","Сброс")}${rest?action("end-rest","К подходу"):action("optional-rest","Отдых")}</div>` : `<p class="muted">${ended ? "Тренировка закрыта." : "Все подходы отмечены. Можно открыть дневник."}</p>`}</section>
   ${item && !ended ? `<section class="card"><div class="meta">Подход ${item.set} из ${item.sets}${item.sideName?` · ${item.sideName} сторона`:""}</div><h2 class="spacer">${escape(item.name)}</h2><p class="muted">${escape(item.target)} · отдых ${escape(item.restText)}</p><div class="spacer">${action("technique","Техника и иллюстрация","secondary",`data-id="${escape(item.id)}"`)}</div>
-  <form id="set-form" class="stack spacer"><div class="fields">${item.clock?trackingField("Фактическое время, сек","actualHold","","number",'min="0" step="0.1" inputmode="decimal"'):trackingField("Фактические повторения","actualReps","","number",'min="0" step="1" inputmode="numeric"')}${item.hold?trackingField("Удержание за повтор, сек","actualHold","","number",'min="0" step="0.1"'):""}${item.id==="planche_lean"?trackingField("Смещение плеч, см","distance","","number",'step="0.1"'):""}${trackingField("Вариант / помощь","variation")}${trackingField("Боль или дискомфорт","pain")}${trackingField("Заметка","notes")}<label class="check"><input type="checkbox" name="clean"> Техника сохранена</label></div><div class="actions"><button class="primary" ${rest?"disabled":""}>Отметить подход</button>${rest?"":action("skip-set","Пропустить подход","quiet")}</div></form></section>` : ""}
+  <form id="set-form" data-set="${escape(item.key)}" class="stack spacer"><div class="fields">${item.clock?trackingField("Фактическое время, сек","actualHold","","number",'min="0" step="0.1" inputmode="decimal"'):trackingField("Фактические повторения","actualReps","","number",'min="0" step="1" inputmode="numeric"')}${item.hold?trackingField("Удержание за повтор, сек","actualHold","","number",'min="0" step="0.1"'):""}${item.id==="planche_lean"?trackingField("Смещение плеч, см","distance","","number",'step="0.1"'):""}${trackingField("Вариант / помощь","variation")}${trackingField("Боль или дискомфорт","pain")}${trackingField("Заметка","notes")}<label class="check"><input type="checkbox" name="clean"> Техника сохранена</label></div><div class="actions"><button class="primary" ${rest?"disabled":""}>Отметить подход</button>${rest?"":action("skip-set","Пропустить подход","quiet",`data-set="${escape(item.key)}"`)}</div></form></section>` : ""}
   <section class="card"><div class="actions">${ended && item ? action("resume","Возобновить") : !ended ? action("finish",processed===all.length?"Завершить тренировку":"Сохранить и завершить") : ""}${action("diary","Дневник дня",!item?"primary":"secondary")}</div></section></div><div class="stack"><section class="card"><h2>План занятия</h2><div class="spacer">${listExercises(work.items)}</div></section>${processed ? `<section class="card"><details><summary>Отмеченные подходы</summary>${entryList(log)}</details></section>` : ""}</div></div>`;
 }
 function clockData(log) {
@@ -190,7 +204,7 @@ function renderProgress() {
 }
 function renderPlan() {
   const plan=currentPlan();
-  return `${pageHead("Программа","Расписание и данные")}<div class="grid section"><section class="card stack"><h2>${plan?"Загрузить новую версию":"Импортировать план"}</h2><p class="muted">Выберите исходный файл calisthenics_plan.txt. Программа, дневники и замеры сохраняются в этом браузере. Для переноса на другое устройство используйте резервную копию.</p><form id="import-form" class="stack"><label>Файл программы<input type="file" name="source" accept=".txt,text/plain" required></label>${trackingField("Начало цикла","start",plan?today():weekStart(today()),"date","required")}<button class="primary">Импортировать</button></form><details><summary>Резервная копия</summary><div class="actions spacer">${action("backup","Скачать JSON")}<label class="pick">Восстановить JSON<input type="file" id="restore" accept=".json,application/json" class="file-hidden"></label></div><p class="muted spacer">Копия содержит ваши личные данные и дневники.</p></details></section><div class="stack">${plan?`<section class="card stack"><div class="meta">Текущий цикл</div><h2>${escape(plan.version)}</h2><p>${formatDate(plan.start)} — ${formatDate(offset(plan.start,plan.weeks*7-1))}</p><div>${plan.days.map((day,i)=>`<div class="record spread"><strong>${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][i]} · ${escape(day.name)}</strong><small>${escape(day.duration)}</small></div>`).join("")}</div></section><section class="card stack">${[["Профиль, цели и инвентарь",plan.profile],["Разминка",plan.warmup],["Прогрессия и безопасность",plan.progression]].filter(([,body])=>body).map(([name,body])=>`<details><summary>${name}</summary><p class="text-block spacer">${escape(body)}</p></details>`).join("")}<details><summary>Версии программы (${state.plans.length})</summary>${[...state.plans].reverse().map(item=>`<p class="record">${formatDate(item.start)} · ${escape(item.version)}</p>`).join("")}</details></section>`:""}</div></div>`;
+  return `${pageHead("Программа","Расписание и данные")}<div class="grid section"><section class="card stack"><h2>${plan?"Загрузить новую версию":"Импортировать план"}</h2><p class="muted">Выберите исходный файл calisthenics_plan.txt. ${workoutAccount.profile.user ? "Программа будет доступна на устройствах с этим аккаунтом." : "Программа сохраняется в этом браузере. Для синхронизации войдите в аккаунт."}</p><form id="import-form" class="stack"><label>Файл программы<input type="file" name="source" accept=".txt,text/plain" required></label>${trackingField("Начало цикла","start",plan?today():weekStart(today()),"date","required")}<button class="primary">Импортировать</button></form><details><summary>Резервная копия</summary><div class="actions spacer">${action("backup","Скачать JSON")}<label class="pick">Восстановить JSON<input type="file" id="restore" accept=".json,application/json" class="file-hidden"></label></div><p class="muted spacer">Копия содержит ваши личные данные и дневники.</p></details></section><div class="stack">${plan?`<section class="card stack"><div class="meta">Текущий цикл</div><h2>${escape(plan.version)}</h2><p>${formatDate(plan.start)} — ${formatDate(offset(plan.start,plan.weeks*7-1))}</p><div>${plan.days.map((day,i)=>`<div class="record spread"><strong>${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][i]} · ${escape(day.name)}</strong><small>${escape(day.duration)}</small></div>`).join("")}</div></section><section class="card stack">${[["Профиль, цели и инвентарь",plan.profile],["Разминка",plan.warmup],["Прогрессия и безопасность",plan.progression]].filter(([,body])=>body).map(([name,body])=>`<details><summary>${name}</summary><p class="text-block spacer">${escape(body)}</p></details>`).join("")}<details><summary>Версии программы (${state.plans.length})</summary>${[...state.plans].reverse().map(item=>`<p class="record">${formatDate(item.start)} · ${escape(item.version)}</p>`).join("")}</details></section>`:""}</div></div>`;
 }
 function technique(id) {
   const work=workout(selected);
@@ -220,9 +234,11 @@ function startTraining() {
   }
   go("training");
 }
-function markSet(skipped, form) {
-  const log=session(selected), item=nextTask(log);
-  if (!item || log.endedAt || log.timer?.kind==="rest") return;
+function markSet(skipped, form, expected) {
+  const log=session(selected), item=log && nextTask(log);
+  if (!item || log.endedAt || log.timer?.kind==="rest" || item.key!==expected) {
+    render(); notify("Тренировка обновилась. Проверьте текущий подход."); return;
+  }
   log.entries[item.key]=skipped ? { skipped:true } : {
     actualHold:numeric(form,"actualHold") ?? (item.clock && secondsSpent(log.timer)>0 ? Math.min(secondsSpent(log.timer),item.work) : null),
     actualReps:numeric(form,"actualReps"), distance:numeric(form,"distance"), variation:valuable(form,"variation"),
@@ -269,7 +285,11 @@ document.addEventListener("click", event=>{
     case "technique": technique(button.dataset.id); break;
     case "train": startTraining(); break;
     case "diary": go("diary"); break;
-    case "skip-set": markSet(true); break;
+    case "skip-set": markSet(true,null,button.dataset.set); break;
+    case "account-mode": accountMode=button.dataset.mode; render(); break;
+    case "cloud-refresh": void workoutAccount.sync(); break;
+    case "cloud-import": void importBrowserData(button); break;
+    case "cloud-signout": void signOutAccount(button); break;
     case "finish": {
       log.endedAt=Date.now(); log.timer=null;
       if (!log.status) log.status="skipped";
@@ -304,10 +324,11 @@ document.addEventListener("click", event=>{
 });
 document.addEventListener("submit", async event=>{
   const form=event.target;
-  if (!["set-form","diary-form","import-form","test-form"].includes(form.id)) return;
+  if (!["set-form","diary-form","import-form","test-form","account-form"].includes(form.id)) return;
   event.preventDefault();
   const data=new FormData(form);
-  if (form.id==="set-form") markSet(false,data);
+  if (form.id==="set-form") markSet(false,data,form.dataset.set);
+  if (form.id==="account-form") await submitAccount(form,data);
   if (form.id==="diary-form" && saveDiary()) {render();notify("Дневник сохранён.");}
   if (form.id==="import-form") {
     try {
@@ -315,14 +336,14 @@ document.addEventListener("submit", async event=>{
       if (file.size>1024*1024) throw Error("Размер файла должен быть меньше 1 МБ.");
       const source=await file.text();
       const plan=parsePlan(source);
-      state.plans.push({...plan,id:crypto.randomUUID?.()||String(Date.now()),start:valuable(data,"start")});
+      state.plans.push({...plan,id:crypto.randomUUID?.()||String(Date.now()),order:Date.now(),start:valuable(data,"start")});
       save(); go("today"); notify("План загружен.");
     } catch (error) { notify(error.message); }
   }
   if (form.id==="test-form") {
     const value=numeric(data,"value"), maximum=numeric(data,"maximum");
     if (maximum!=null && maximum<value) {notify("Верхняя граница должна быть не меньше результата."); return;}
-    state.tests.push({date:valuable(data,"date"),metric:data.get("preset")==="custom"?valuable(data,"custom"):valuable(data,"preset"), value, maximum, unit:valuable(data,"unit"),method:valuable(data,"method"),notes:valuable(data,"notes"),verified:data.has("verified")});
+    state.tests.push({id:crypto.randomUUID?.()||String(Date.now()),order:Date.now(),date:valuable(data,"date"),metric:data.get("preset")==="custom"?valuable(data,"custom"):valuable(data,"preset"), value, maximum, unit:valuable(data,"unit"),method:valuable(data,"method"),notes:valuable(data,"notes"),verified:data.has("verified")});
     if (save()) {render();notify("Замер сохранён.");}
   }
 });
@@ -353,3 +374,77 @@ document.addEventListener("change", async event=>{
 });
 setInterval(updateClock,250);
 render();
+workoutAccount.init();
+
+function renderAccount() {
+  const {user,ready,status,recovery,guestAvailable} = workoutAccount.profile;
+  const head=pageHead("Аккаунт","Синхронизация устройств");
+  if (!authClient || !ready) return `${head}<div class="card section account-card"><p class="muted">${authClient?"Проверяем вход…":"Синхронизация пока недоступна. Записи доступны в этом браузере."}</p></div>`;
+  if (user && !recovery) return `${head}<div class="card section stack account-card"><h2>${escape(user.email || "Ваш аккаунт")}</h2><p class="muted" id="account-status" role="status">${escape(status)}</p><p>Войдите на другом устройстве с тем же email и паролем. Изменения появятся при открытии приложения или в течение нескольких секунд.</p>${guestAvailable?'<p class="muted">На этом устройстве есть записи, сделанные до входа. Их можно добавить в аккаунт.</p>':""}<div class="actions">${guestAvailable?action("cloud-import","Добавить записи этого браузера","primary"):""}${action("cloud-refresh","Синхронизировать сейчас")}${action("cloud-signout","Выйти на этом устройстве","quiet")}</div></div>`;
+  const mode=recovery ? "update" : accountMode;
+  const labels={ signin:"Войти", signup:"Создать аккаунт", reset:"Получить ссылку", update:"Сохранить новый пароль" };
+  return `${head}<form class="card section stack account-card" id="account-form" data-mode="${mode}"><h2>${labels[mode]}</h2>
+  ${mode!=="update"?trackingField("Email","email","","email",'autocomplete="username" required'):""}
+  ${mode!=="reset"?trackingField(mode==="update"?"Новый пароль":"Пароль","password","","password",`autocomplete="${mode==="signin"?"current-password":"new-password"}" required ${mode==="signin"?"":'minlength="10"'}`):""}
+  ${mode==="signup"?'<p class="muted">Для регистрации используйте email своего аккаунта Supabase. На него придёт ссылка подтверждения.</p>':""}
+  <p class="muted" id="auth-feedback" role="status" hidden></p>
+  <div class="actions"><button class="primary">${labels[mode]}</button>${mode==="signin"?action("account-mode","Создать аккаунт","secondary",'data-mode="signup"')+action("account-mode","Забыли пароль?","quiet",'data-mode="reset"'): mode!=="update"?action("account-mode","К входу","quiet",'data-mode="signin"'):""}</div></form>`;
+}
+
+function authMessage(error) {
+  const messages={ invalid_credentials:"Проверьте email и пароль.", email_not_confirmed:"Сначала подтвердите email по ссылке из письма.", over_email_send_rate_limit:"Письмо уже запрашивали недавно. Попробуйте позже.", signup_disabled:"Создание аккаунтов сейчас отключено.", weak_password:"Выберите более длинный пароль.", email_address_not_authorized:"Введите email своего аккаунта Supabase. На другие адреса проект пока не может отправлять письма." };
+  return messages[error?.code] || "Не удалось выполнить запрос. Проверьте соединение и попробуйте ещё раз.";
+}
+
+async function submitAccount(form,data) {
+  if (!authClient) return;
+  const button=form.querySelector('button[type="submit"],button:not([type])');
+  const feedback=form.querySelector("#auth-feedback");
+  const email=valuable(data,"email"), password=String(data.get("password")||"");
+  const redirect=new URL(location.pathname,location.origin).href;
+  button.disabled=true;
+  feedback.hidden=false;
+  feedback.textContent="Выполняем запрос…";
+  try {
+    const mode=form.dataset.mode;
+    if (mode==="signin") {
+      const {error}=await authClient.auth.signInWithPassword({email,password});
+      if (error) throw error;
+    } else if (mode==="signup") {
+      const {error,data:result}=await authClient.auth.signUp({email,password,options:{emailRedirectTo:redirect}});
+      if (error) throw error;
+      if (!result.session) feedback.textContent="Запрос отправлен. Подтвердите email по ссылке из письма, затем войдите на обоих устройствах.";
+    } else if (mode==="reset") {
+      const {error}=await authClient.auth.resetPasswordForEmail(email,{redirectTo:redirect});
+      if (error) throw error;
+      feedback.textContent="Если аккаунт существует, на почту придёт ссылка для сброса пароля.";
+    } else if (mode==="update") {
+      const {error}=await authClient.auth.updateUser({password});
+      if (error) throw error;
+      workoutAccount.profile.recovery=false;
+      render(); void workoutAccount.sync();
+      notify("Пароль обновлён.");
+    }
+  } catch (error) { feedback.textContent=authMessage(error); }
+  finally { button.disabled=false; }
+}
+
+async function importBrowserData(button) {
+  button.disabled=true;
+  try {
+    const saved=await workoutAccount.importGuest();
+    notify(saved?"Записи этого браузера добавлены в аккаунт.":"Записи сохранены в браузере. Синхронизация повторится автоматически.");
+  } catch { notify("Не удалось перенести записи. Попробуйте ещё раз."); }
+  finally { button.disabled=false; }
+}
+
+async function signOutAccount(button) {
+  button.disabled=true;
+  try {
+    await workoutAccount.sync();
+    const {error}=await authClient.auth.signOut({scope:"local"});
+    if (error) throw error;
+    accountMode="signin";
+  } catch { notify("Не удалось выйти из аккаунта. Попробуйте ещё раз."); }
+  finally { button.disabled=false; }
+}

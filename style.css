@@ -590,3 +590,23 @@ button:disabled {
   margin-right: 3px;
   font-size: 13px;
 }
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.account-card {
+  max-width: 580px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .bar .quiet {
+    padding-inline: 8px;
+  }
+  .settings span {
+    display: none;
+  }
+}
